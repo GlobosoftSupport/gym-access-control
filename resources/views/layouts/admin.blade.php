@@ -109,6 +109,7 @@
     </style>
     
     @stack('styles')
+    <meta name="csrf-token" content="{{ csrf_token() }}">
 </head>
 <body>
     <div class="container-fluid">
@@ -131,7 +132,26 @@
                             <a class="nav-link {{ Request::routeIs('admin.users.*') ? 'active' : '' }}" 
                                href="{{ route('admin.users.index') }}">
                                 <i class="fas fa-users"></i> Users
+                                @if(Request::routeIs('admin.users.*'))
+                                <i class="fas fa-chevron-down float-end mt-1"></i>
+                                @endif
                             </a>
+                            @if(Request::routeIs('admin.users.*'))
+                            <ul class="nav flex-column ms-3" style="font-size: 0.9em;">
+                                <li class="nav-item">
+                                    <a class="nav-link {{ Request::routeIs('admin.users.index') ? 'active' : '' }}" 
+                                       href="{{ route('admin.users.index') }}" style="padding: 0.5rem 1rem;">
+                                        <i class="fas fa-list"></i> All Users
+                                    </a>
+                                </li>
+                                <li class="nav-item">
+                                    <a class="nav-link {{ Request::routeIs('admin.users.create') ? 'active' : '' }}" 
+                                       href="{{ route('admin.users.create') }}" style="padding: 0.5rem 1rem;">
+                                        <i class="fas fa-plus"></i> Add New User
+                                    </a>
+                                </li>
+                            </ul>
+                            @endif
                         </li>
                         <li class="nav-item">
                             <a class="nav-link {{ Request::routeIs('admin.access-logs.*') ? 'active' : '' }}" 

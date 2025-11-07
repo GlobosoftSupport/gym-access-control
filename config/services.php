@@ -46,11 +46,11 @@ return [
     ],
 
     'skipcash' => [
-        'base_url' => env('SKIPCASH_BASE_URL', 'https://api.skipcash.com'),
-        'api_key' => env('SKIPCASH_API_KEY'),
-        'merchant_id' => env('SKIPCASH_MERCHANT_ID'),
+        'base_url' => env('SKIPCASH_BASE_URL', 'https://sandbox-api.skipcash.com'),
+        'client_id' => env('SKIPCASH_CLIENT_ID'),
+        'key_id' => env('SKIPCASH_KEY_ID'),
         'secret_key' => env('SKIPCASH_SECRET_KEY'),
-        'webhook_secret' => env('SKIPCASH_WEBHOOK_SECRET'),
+        'webhook_key' => env('SKIPCASH_WEBHOOK_KEY'),
     ],
 
     'openpath' => [

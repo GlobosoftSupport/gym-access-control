@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AccessController;
 use App\Http\Controllers\Api\WebhookController;
+use App\Http\Controllers\DahuaWebhookController;
 use App\Http\Middleware\GymAccessMiddleware;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -42,7 +43,11 @@ Route::prefix('v1')->group(function () {
 
     // Webhook Routes
     Route::prefix('webhooks')->group(function () {
-        // Dahua face recognition webhook
+        // Dahua face recognition webhook (dedicated controller)
+        Route::post('/dahua/face-recognition', [DahuaWebhookController::class, 'handleFaceRecognition'])
+            ->name('api.webhooks.dahua.face');
+        
+        // Dahua face recognition webhook (legacy format)
         Route::post('/dahua', [WebhookController::class, 'dahuaWebhook'])
             ->name('api.webhooks.dahua');
         

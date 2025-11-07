@@ -517,9 +517,20 @@ class WebhookController extends Controller
     {
         $userId = $data['userId'] ?? null;
         
+        Log::info('Looking for user with OpenPath data', [
+            'userId' => $userId,
+            'proximityOtp' => $data['proximityOtp'] ?? null,
+            'membershipId' => $data['membershipId'] ?? null,
+            'full_data' => $data
+        ]);
+        
         // Try to find user by OpenPath user ID
         if ($userId) {
             $user = User::where('openpath_user_id', $userId)->first();
+            Log::info('OpenPath user ID search', [
+                'searching_for' => $userId,
+                'found' => $user ? $user->id : 'null'
+            ]);
             if ($user) {
                 return $user;
             }
@@ -528,6 +539,10 @@ class WebhookController extends Controller
         // Try to find by access card ID if available
         if (isset($data['proximityOtp'])) {
             $user = User::where('access_card_id', $data['proximityOtp'])->first();
+            Log::info('Access card ID search', [
+                'searching_for' => $data['proximityOtp'],
+                'found' => $user ? $user->id : 'null'
+            ]);
             if ($user) {
                 return $user;
             }
@@ -536,10 +551,18 @@ class WebhookController extends Controller
         // Try to find by member ID if available in data
         if (isset($data['membershipId'])) {
             $user = User::where('membership_id', $data['membershipId'])->first();
+            Log::info('Membership ID search', [
+                'searching_for' => $data['membershipId'],
+                'found' => $user ? $user->id : 'null'
+            ]);
             if ($user) {
                 return $user;
             }
         }
+        
+        // Debug: Let's see what users actually exist
+        $allUsers = User::all(['id', 'name', 'openpath_user_id', 'access_card_id', 'member_id']);
+        Log::info('All users in database', ['users' => $allUsers->toArray()]);
         
         return null;
     }

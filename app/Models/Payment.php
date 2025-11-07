@@ -17,6 +17,11 @@ class Payment extends Model
         'subscription_id',
         'skipcash_transaction_id',
         'mindbody_payment_id',
+        'mindbody_sale_id',
+        'mindbody_receipt_id',
+        'mindbody_synced',
+        'mindbody_synced_at',
+        'mindbody_error',
         'amount',
         'currency',
         'type',
@@ -41,10 +46,12 @@ class Payment extends Model
         return [
             'amount' => 'decimal:2',
             'refund_amount' => 'decimal:2',
+            'mindbody_synced' => 'boolean',
             'skipcash_response' => 'array',
             'mindbody_response' => 'array',
             'paid_at' => 'datetime',
             'refunded_at' => 'datetime',
+            'mindbody_synced_at' => 'datetime',
         ];
     }
 

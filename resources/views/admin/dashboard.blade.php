@@ -121,10 +121,10 @@
     </div>
 </div>
 
-<!-- Recent Access Logs -->
+<!-- Recent Access Logs & Pending Users -->
 <div class="row mt-4">
-    <div class="col-12">
-        <div class="card">
+    <div class="col-lg-6 mb-4">
+        <div class="card h-100">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <h5 class="card-title mb-0">Recent Access Logs</h5>
                 <a href="{{ route('admin.access-logs.index') }}" class="btn btn-sm btn-outline-primary">
@@ -132,6 +132,12 @@
                 </a>
             </div>
             <div class="card-body">
+                <form method="GET" class="mb-2">
+                    <div class="input-group input-group-sm">
+                        <input type="text" name="accesslog_search" class="form-control" placeholder="Search logs..." value="{{ request('accesslog_search') }}">
+                        <button class="btn btn-outline-secondary" type="submit"><i class="fas fa-search"></i></button>
+                    </div>
+                </form>
                 <div class="table-responsive">
                     <table class="table table-striped table-hover">
                         <thead>
@@ -149,32 +155,32 @@
                             @forelse($recentAccess as $log)
                             <tr>
                                 <td>
-                                    <span data-time="{{ $log['created_at'] }}">{{ $log['time_ago'] }}</span>
+                                    <span data-time="{{ $log->created_at->format('Y-m-d H:i:s') }}">{{ $log->created_at->diffForHumans() }}</span>
                                 </td>
                                 <td>
-                                    <strong>{{ $log['user_name'] }}</strong>
-                                    @if($log['membership_id'])
-                                    <br><small class="text-muted">{{ $log['membership_id'] }}</small>
+                                    <strong>{{ $log->user?->name ?? 'Unknown' }}</strong>
+                                    @if($log->membership_id)
+                                    <br><small class="text-muted">{{ $log->membership_id }}</small>
                                     @endif
                                 </td>
                                 <td>
-                                    <span class="badge bg-{{ $log['access_type'] === 'punch_in' ? 'success' : 'warning' }}">
-                                        {{ ucfirst(str_replace('_', ' ', $log['access_type'])) }}
+                                    <span class="badge bg-{{ $log->access_type === 'punch_in' ? 'success' : 'warning' }}">
+                                        {{ ucfirst(str_replace('_', ' ', $log->access_type)) }}
                                     </span>
                                 </td>
                                 <td>
-                                    <i class="fas fa-{{ $log['access_method'] === 'face_recognition' ? 'user' : ($log['access_method'] === 'openpath' ? 'id-card' : 'hand-paper') }}"></i>
-                                    {{ ucfirst(str_replace('_', ' ', $log['access_method'])) }}
+                                    <i class="fas fa-{{ $log->access_method === 'face_recognition' ? 'user' : ($log->access_method === 'openpath' ? 'id-card' : 'hand-paper') }}"></i>
+                                    {{ ucfirst(str_replace('_', ' ', $log->access_method)) }}
                                 </td>
-                                <td>{{ ucfirst(str_replace('_', ' ', $log['location'])) }}</td>
+                                <td>{{ ucfirst(str_replace('_', ' ', $log->location)) }}</td>
                                 <td>
-                                    <span class="badge badge-{{ $log['status'] }}">
-                                        {{ ucfirst($log['status']) }}
+                                    <span class="badge badge-{{ $log->status }}">
+                                        {{ ucfirst($log->status) }}
                                     </span>
                                 </td>
                                 <td>
-                                    @if($log['reason'])
-                                    <small class="text-muted">{{ $log['reason'] }}</small>
+                                    @if($log->reason)
+                                    <small class="text-muted">{{ $log->reason }}</small>
                                     @else
                                     -
                                     @endif
@@ -188,6 +194,67 @@
                         </tbody>
                     </table>
                 </div>
+                <nav aria-label="Access Logs Pagination" class="mt-2">
+                    {{ $recentAccess->appends(['pendinguser_search' => request('pendinguser_search')])->onEachSide(1)->links('pagination::bootstrap-5') }}
+                </nav>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6 mb-4">
+        <div class="card h-100">
+            <div class="card-header">
+                <h5 class="card-title mb-0">Pending/Expired Users</h5>
+            </div>
+            <div class="card-body">
+                <form method="GET" class="mb-2">
+                    <div class="input-group input-group-sm">
+                        <input type="text" name="pendinguser_search" class="form-control" placeholder="Search users..." value="{{ request('pendinguser_search') }}">
+                        <button class="btn btn-outline-secondary" type="submit"><i class="fas fa-search"></i></button>
+                    </div>
+                </form>
+                <div class="table-responsive">
+                    <table class="table table-striped table-hover">
+                        <thead>
+                            <tr>
+                                <th>User</th>
+                                <th>Email</th>
+                                <th>Status</th>
+                                <th>Action</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @forelse($pendingUsers as $user)
+                            <tr>
+                                <td>
+                                    <a href="{{ route('admin.users.show', $user->id) }}" class="fw-bold text-decoration-underline text-primary">
+                                        {{ $user->name }}
+                                    </a>
+                                </td>
+                                <td>{{ $user->email }}</td>
+                                <td>
+                                    @if($user->subscription && $user->subscription->status !== 'active')
+                                        <span class="badge bg-warning">Expired</span>
+                                    @else
+                                        <span class="badge bg-danger">No Subscription</span>
+                                    @endif
+                                </td>
+                                <td>
+                                    <button type="button" class="btn btn-sm btn-outline-info" onclick="sentPaymentLink({{ $user->id }})" title="Send Payment Link">
+                                        <i class="fas fa-link"></i> Send Link
+                                    </button>
+                                </td>
+                            </tr>
+                            @empty
+                            <tr>
+                                <td colspan="4" class="text-center text-muted">No pending or expired users</td>
+                            </tr>
+                            @endforelse
+                        </tbody>
+                    </table>
+                </div>
+                <nav aria-label="Pending Users Pagination" class="mt-2">
+                    {{ $pendingUsers->appends(['accesslog_search' => request('accesslog_search')])->onEachSide(1)->links('pagination::bootstrap-5') }}
+                </nav>
             </div>
         </div>
     </div>
@@ -286,6 +353,71 @@ document.addEventListener('DOMContentLoaded', function() {
             }
         }
     });
+});
+
+function sentPaymentLink(userId) {
+    if (!confirm('Send payment link to this user?')) return;
+    var csrf = document.querySelector('meta[name="csrf-token"]');
+    if (!csrf) {
+        alert('CSRF token not found. Please ensure <meta name="csrf-token"> is present in your layout.');
+        return;
+    }
+    fetch(`/payment/send-link/${userId}`, {
+        method: 'POST',
+        headers: {
+            'X-CSRF-TOKEN': csrf.content,
+            'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ amount: 100 })
+    })
+    .then(res => res.json())
+    .then(data => {
+        if (data.success) {
+            if (window.bootstrap && bootstrap.Modal) {
+                let modalHtml = `
+                <div class="modal fade" id="skipcashLinkModal" tabindex="-1">
+                  <div class="modal-dialog">
+                    <div class="modal-content">
+                      <div class="modal-header">
+                        <h5 class="modal-title">SkipCash Payment Link</h5>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+                      </div>
+                      <div class="modal-body">
+                        <p>Copy and send this link to the user:</p>
+                        <input type="text" class="form-control mb-2" value="${data.url}" readonly onclick="this.select()">
+                        <a href="${data.url}" target="_blank" class="btn btn-success">Open Payment Link</a>
+                      </div>
+                    </div>
+                  </div>
+                </div>`;
+                let modalDiv = document.createElement('div');
+                modalDiv.innerHTML = modalHtml;
+                document.body.appendChild(modalDiv);
+                let modal = new bootstrap.Modal(document.getElementById('skipcashLinkModal'));
+                modal.show();
+                document.getElementById('skipcashLinkModal').addEventListener('hidden.bs.modal', function() {
+                    modalDiv.remove();
+                });
+            } else {
+                alert('Payment link: ' + data.url);
+            }
+        } else {
+            alert('Error: ' + data.message);
+        }
+    })
+    .catch(() => alert('Error sending payment link.'));
+}
+
+// Save scroll position before page unload
+window.addEventListener('beforeunload', function() {
+    sessionStorage.setItem('dashboardScroll', window.scrollY);
+});
+// Restore scroll position on load
+window.addEventListener('DOMContentLoaded', function() {
+    const scroll = sessionStorage.getItem('dashboardScroll');
+    if (scroll !== null) {
+        window.scrollTo(0, parseInt(scroll));
+    }
 });
 </script>
 @endpush

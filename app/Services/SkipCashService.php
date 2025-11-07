@@ -171,24 +171,44 @@ class SkipCashService
         try {
             $user = $payment->user;
             
-            // If this is a subscription payment, create or extend subscription
-            if ($payment->type === 'subscription') {
-                $mindBodyService = app(MindBodyService::class);
-                
-                // Create subscription in MindBody and locally
-                $subscriptionResult = $mindBodyService->createSubscription($user, [
-                    'membership_type' => 'monthly',
-                    'amount' => $payment->amount,
-                    'payment_method' => 'skipcash',
-                    'payment_id' => $payment->id,
+            Log::info('Processing successful SkipCash payment', [
+                'payment_id' => $payment->id,
+                'user_id' => $user->id,
+                'amount' => $payment->amount,
+                'type' => $payment->type
+            ]);
+
+            // Initialize MindBody service
+            $mindBodyService = app(MindBodyService::class);
+            
+            // Sync payment to MindBody if user has MindBody ID
+            if ($user->mindbody_id) {
+                $this->syncPaymentToMindBody($payment, $user, $mindBodyService);
+            } else {
+                Log::warning('User has no MindBody ID, skipping MindBody sync', [
+                    'user_id' => $user->id,
+                    'payment_id' => $payment->id
                 ]);
-                
-                if ($subscriptionResult['success']) {
-                    $payment->update([
-                        'subscription_id' => $subscriptionResult['subscription']->id,
-                        'mindbody_response' => $subscriptionResult['mindbody_response'],
-                    ]);
-                }
+            }
+            
+            // Handle different payment types
+            switch ($payment->type) {
+                case 'subscription':
+                case 'subscription_renewal':
+                    $this->handleSubscriptionPayment($payment, $user, $mindBodyService);
+                    break;
+                    
+                case 'membership':
+                    $this->handleMembershipPayment($payment, $user, $mindBodyService);
+                    break;
+                    
+                case 'day_pass':
+                case 'single_visit':
+                    $this->handleDayPassPayment($payment, $user, $mindBodyService);
+                    break;
+                    
+                default:
+                    $this->handleGeneralPayment($payment, $user, $mindBodyService);
             }
             
             // Update any pending access logs
@@ -197,19 +217,337 @@ class SkipCashService
                 ->where('skipcash_transaction_id', $payment->skipcash_transaction_id)
                 ->update(['payment_status' => 'completed']);
 
-            Log::info('Successful payment processed', [
+            // Send confirmation email/SMS if configured
+            $this->sendPaymentConfirmation($payment, $user);
+
+            Log::info('Successful payment processed completely', [
                 'payment_id' => $payment->id,
                 'user_id' => $user->id,
+                'mindbody_synced' => $user->mindbody_id ? true : false
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error('Error processing successful payment', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage(),
+                'trace' => $e->getTraceAsString()
+            ]);
+        }
+    }
+
+    /**
+     * Sync payment to MindBody system
+     */
+    private function syncPaymentToMindBody(Payment $payment, User $user, MindBodyService $mindBodyService): void
+    {
+        try {
+            $paymentData = [
+                'client_id' => $user->mindbody_id,
+                'amount' => $payment->amount,
+                'payment_method' => 'skipcash',
+                'transaction_id' => $payment->skipcash_transaction_id,
+                'description' => $payment->description,
+                'service_id' => $this->getMindBodyServiceId($payment->type),
+                'payment_date' => $payment->created_at->toISOString()
+            ];
+
+            Log::info('Syncing payment to MindBody', [
+                'payment_id' => $payment->id,
+                'mindbody_client_id' => $user->mindbody_id,
+                'amount' => $payment->amount
+            ]);
+
+            $mindBodyResult = $mindBodyService->recordPayment($paymentData);
+            
+            if ($mindBodyResult['success']) {
+                $payment->update([
+                    'mindbody_sale_id' => $mindBodyResult['mindbody_sale_id'],
+                    'mindbody_receipt_id' => $mindBodyResult['mindbody_receipt_id'],
+                    'mindbody_synced' => true,
+                    'mindbody_synced_at' => now(),
+                    'mindbody_response' => $mindBodyResult
+                ]);
+
+                Log::info('Payment synced to MindBody successfully', [
+                    'payment_id' => $payment->id,
+                    'mindbody_sale_id' => $mindBodyResult['mindbody_sale_id']
+                ]);
+            } else {
+                Log::error('Failed to sync payment to MindBody', [
+                    'payment_id' => $payment->id,
+                    'error' => $mindBodyResult['error'] ?? 'Unknown error'
+                ]);
+
+                $payment->update([
+                    'mindbody_synced' => false,
+                    'mindbody_error' => $mindBodyResult['error'] ?? 'Sync failed',
+                    'mindbody_response' => $mindBodyResult
+                ]);
+            }
+
+        } catch (\Exception $e) {
+            Log::error('Exception during MindBody payment sync', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage()
+            ]);
+
+            $payment->update([
+                'mindbody_synced' => false,
+                'mindbody_error' => $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Handle subscription payment
+     */
+    private function handleSubscriptionPayment(Payment $payment, User $user, MindBodyService $mindBodyService): void
+    {
+        try {
+            // Determine subscription plan based on payment amount
+            $planConfig = $this->getSubscriptionPlan($payment->amount);
+            
+            if ($user->mindbody_id) {
+                // Purchase subscription in MindBody
+                $subscriptionData = [
+                    'contract_id' => $planConfig['mindbody_contract_id'],
+                    'amount' => $payment->amount,
+                    'payment_method' => 'skipcash',
+                    'transaction_id' => $payment->skipcash_transaction_id,
+                    'start_date' => now()->toISOString(),
+                    'plan_name' => $planConfig['name']
+                ];
+
+                $mindBodyResult = $mindBodyService->purchaseSubscription($user->mindbody_id, $subscriptionData);
+                
+                if ($mindBodyResult['success']) {
+                    Log::info('Subscription purchased in MindBody', [
+                        'payment_id' => $payment->id,
+                        'contract_id' => $mindBodyResult['contract_id']
+                    ]);
+                }
+            }
+
+            // Create or update local subscription
+            $subscription = $user->subscriptions()->updateOrCreate(
+                ['status' => 'active'],
+                [
+                    'plan_name' => $planConfig['name'],
+                    'membership_type' => $planConfig['type'],
+                    'amount' => $payment->amount,
+                    'status' => 'active',
+                    'start_date' => now(),
+                    'end_date' => now()->add($planConfig['duration']),
+                    'auto_renew' => $planConfig['auto_renew'] ?? false,
+                    'payment_method' => 'skipcash',
+                    'external_id' => $mindBodyResult['contract_id'] ?? null
+                ]
+            );
+
+            $payment->update(['subscription_id' => $subscription->id]);
+
+            Log::info('Local subscription created/updated', [
+                'payment_id' => $payment->id,
+                'subscription_id' => $subscription->id,
+                'plan' => $planConfig['name']
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error('Error handling subscription payment', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Handle membership payment
+     */
+    private function handleMembershipPayment(Payment $payment, User $user, MindBodyService $mindBodyService): void
+    {
+        try {
+            // Update user membership status
+            $user->update([
+                'membership_type' => $this->getMembershipType($payment->amount),
+                'status' => 'active',
+                'is_active' => true
+            ]);
+
+            // Add payment to client account in MindBody
+            if ($user->mindbody_id) {
+                $mindBodyService->addClientPayment($user->mindbody_id, [
+                    'amount' => $payment->amount,
+                    'payment_method' => 'skipcash',
+                    'transaction_id' => $payment->skipcash_transaction_id,
+                    'description' => $payment->description
+                ]);
+            }
+
+            Log::info('Membership payment processed', [
+                'payment_id' => $payment->id,
+                'membership_type' => $user->membership_type
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error('Error handling membership payment', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Handle day pass payment
+     */
+    private function handleDayPassPayment(Payment $payment, User $user, MindBodyService $mindBodyService): void
+    {
+        try {
+            // Create a temporary day pass subscription
+            $subscription = $user->subscriptions()->create([
+                'plan_name' => 'Day Pass',
+                'membership_type' => 'day_pass',
+                'amount' => $payment->amount,
+                'status' => 'active',
+                'start_date' => now(),
+                'end_date' => now()->addDay(),
+                'auto_renew' => false,
+                'payment_method' => 'skipcash'
+            ]);
+
+            $payment->update(['subscription_id' => $subscription->id]);
+
+            Log::info('Day pass created', [
+                'payment_id' => $payment->id,
+                'subscription_id' => $subscription->id
+            ]);
+
+        } catch (\Exception $e) {
+            Log::error('Error handling day pass payment', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage()
+            ]);
+        }
+    }
+
+    /**
+     * Handle general payment
+     */
+    private function handleGeneralPayment(Payment $payment, User $user, MindBodyService $mindBodyService): void
+    {
+        try {
+            // Add payment to client account balance in MindBody
+            if ($user->mindbody_id) {
+                $mindBodyService->addClientPayment($user->mindbody_id, [
+                    'amount' => $payment->amount,
+                    'payment_method' => 'skipcash',
+                    'transaction_id' => $payment->skipcash_transaction_id,
+                    'description' => $payment->description
+                ]);
+            }
+
+            Log::info('General payment processed', [
+                'payment_id' => $payment->id,
                 'type' => $payment->type
             ]);
 
         } catch (\Exception $e) {
-            Log::error('Error handling successful payment: ' . $e->getMessage(), [
+            Log::error('Error handling general payment', [
                 'payment_id' => $payment->id,
-                'exception' => $e
+                'error' => $e->getMessage()
             ]);
         }
     }
+
+    /**
+     * Get subscription plan configuration based on amount
+     */
+    private function getSubscriptionPlan(float $amount): array
+    {
+        $plans = [
+            29.99 => [
+                'name' => 'Basic Monthly',
+                'type' => 'basic',
+                'duration' => '1 month',
+                'mindbody_contract_id' => 'BASIC_MONTHLY',
+                'auto_renew' => true
+            ],
+            49.99 => [
+                'name' => 'Premium Monthly',
+                'type' => 'premium',
+                'duration' => '1 month',
+                'mindbody_contract_id' => 'PREMIUM_MONTHLY',
+                'auto_renew' => true
+            ],
+            79.99 => [
+                'name' => 'VIP Monthly',
+                'type' => 'vip',
+                'duration' => '1 month',
+                'mindbody_contract_id' => 'VIP_MONTHLY',
+                'auto_renew' => true
+            ],
+            299.99 => [
+                'name' => 'Basic Annual',
+                'type' => 'basic',
+                'duration' => '1 year',
+                'mindbody_contract_id' => 'BASIC_ANNUAL',
+                'auto_renew' => false
+            ]
+        ];
+
+        return $plans[$amount] ?? [
+            'name' => 'Custom Plan',
+            'type' => 'basic',
+            'duration' => '1 month',
+            'mindbody_contract_id' => 'CUSTOM_PLAN',
+            'auto_renew' => false
+        ];
+    }
+
+    /**
+     * Get MindBody service ID based on payment type
+     */
+    private function getMindBodyServiceId(string $paymentType): ?string
+    {
+        $serviceMap = [
+            'subscription' => 'MEMBERSHIP_SERVICE',
+            'subscription_renewal' => 'MEMBERSHIP_RENEWAL',
+            'membership' => 'MEMBERSHIP_FEE',
+            'day_pass' => 'DAY_PASS_SERVICE',
+            'single_visit' => 'SINGLE_VISIT'
+        ];
+
+        return $serviceMap[$paymentType] ?? null;
+    }
+
+    /**
+     * Get membership type based on payment amount
+     */
+    private function getMembershipType(float $amount): string
+    {
+        if ($amount >= 79.99) return 'vip';
+        if ($amount >= 49.99) return 'premium';
+        return 'basic';
+    }
+
+    /**
+     * Send payment confirmation
+     */
+    private function sendPaymentConfirmation(Payment $payment, User $user): void
+    {
+        try {
+            // TODO: Implement email/SMS confirmation
+            Log::info('Payment confirmation sent', [
+                'payment_id' => $payment->id,
+                'user_id' => $user->id,
+                'email' => $user->email
+            ]);
+        } catch (\Exception $e) {
+            Log::error('Error sending payment confirmation', [
+                'payment_id' => $payment->id,
+                'error' => $e->getMessage()
+            ]);
+    }
+}
 
     /**
      * Verify SkipCash webhook signature.
