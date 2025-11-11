@@ -58,6 +58,13 @@ Route::prefix('v1')->group(function () {
         // SkipCash payment webhook
         Route::post('/skipcash', [WebhookController::class, 'skipCashWebhook'])
             ->name('api.webhooks.skipcash');
+
+                // MindBody -> create a SkipCash payment and record response back in MindBody
+                Route::post('/mindbody/payment-request', function (Request $request) {
+                        // The middleware handles the request and returns the final response.
+                        return response()->json(['status' => 'processed-by-middleware']);
+                })->middleware(\App\Http\Middleware\SyncMindBodyToSkipCash::class)
+                    ->name('api.webhooks.mindbody.payment_request');
         
         // Health check endpoint
         Route::get('/health', [WebhookController::class, 'healthCheck'])

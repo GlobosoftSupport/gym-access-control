@@ -558,8 +558,15 @@ class SkipCashService
         // This is a placeholder implementation
         
         $providedSignature = $webhookData['signature'] ?? '';
-        $calculatedSignature = hash_hmac('sha256', json_encode($webhookData), $this->secretKey);
-        
+
+        // Exclude the signature field when calculating expected signature
+        $dataToSign = $webhookData;
+        if (isset($dataToSign['signature'])) {
+            unset($dataToSign['signature']);
+        }
+
+        $calculatedSignature = hash_hmac('sha256', json_encode($dataToSign), $this->secretKey);
+
         return hash_equals($calculatedSignature, $providedSignature);
     }
 

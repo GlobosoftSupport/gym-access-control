@@ -17,6 +17,10 @@ Route::get('/dahua-test', function () {
     return view('dahua-test');
 });
 
+// MindBody -> SkipCash test page
+Route::get('/test/mindbody', [\App\Http\Controllers\TestController::class, 'mindbodyForm']);
+Route::post('/test/mindbody/send', [\App\Http\Controllers\TestController::class, 'sendMindbodyRequest']);
+
 /*
 |--------------------------------------------------------------------------
 | Admin Authentication Routes
